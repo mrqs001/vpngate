@@ -8,6 +8,7 @@ StartLimitBurst=5
 [Service]
 Type=notify
 NotifyAccess=main
+EnvironmentFile=-/etc/vpngate/%i.env
 ExecStartPre=/usr/local/bin/vpngate cleanup --name %i
 ExecStart=/usr/local/bin/vpngate run --name %i --config /etc/vpngate/%i.json
 Restart=on-failure

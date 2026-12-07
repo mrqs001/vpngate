@@ -189,8 +189,11 @@ func (c *Config) Validate() error {
 	ids, listeners, namespaces := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	if f := c.Fetch; f != nil {
 		a, err := netip.ParseAddrPort(f.Listen)
-		if err != nil || !a.Addr().IsLoopback() || a.Port() < 1024 || a.Port() >= 8000 && a.Port() <= 8999 {
-			return errors.New("fetch.listen must be an explicit loopback IP and port >=1024 outside 8000–8999")
+		if err != nil || a.Port() < 1024 || a.Port() >= 8000 && a.Port() <= 8999 || a.Addr().IsUnspecified() {
+			return errors.New("fetch.listen must be an explicit IP and port >=1024 outside 8000–8999")
+		}
+		if !a.Addr().IsLoopback() && c.Username == "" {
+			return errors.New("non-loopback listeners require proxy authentication")
 		}
 		listeners[a.String()] = true
 		if f.MaxInflight == 0 {

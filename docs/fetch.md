@@ -19,7 +19,7 @@ sudo ./bin/vpngate run --config my-fetch.json
 
 Fetch mode accepts 1–500 tunnels and uses the same supervisor/socket broker and unprivileged worker as fixed proxy mode. Attached tunnels are not reconfigured. Kernel and request failures never authorize fallback to the host connection. Attach configurations should always specify `outbound_interface`.
 
-`fetch.listen` must be a loopback IP literal and port >=1024 outside 8000–8999. The optional existing `username`/`password_env` settings protect this endpoint using `Proxy-Authorization: Basic …`.
+`fetch.listen` must be an explicit IP literal (never `0.0.0.0` or `::`) and port >=1024 outside 8000–8999. Non-loopback `fetch.listen` addresses require `username`/`password_env`, which protect the endpoint using `Proxy-Authorization: Basic …`.
 
 | `fetch` setting | Default | Meaning |
 | --- | --- | --- |
@@ -52,6 +52,7 @@ Use the original request method and raw body on `/fetch`; POST/PUT/etc. are forw
 | `Vpngate-Target` | Required absolute HTTP/HTTPS URL, including path/query; one value; no userinfo or fragment |
 | `Vpngate-Timeout-Ms` | Optional shorter deadline, from 1 ms up to the configured timeout |
 | `Vpngate-Session` | Optional opaque identifier, at most 128 bytes; keeps a given origin/session on one VPN |
+| `Vpngate-Lane` | Optional configured tunnel ID; pins the request to that exact VPN tunnel (mutually exclusive with `Vpngate-Session`) |
 | `Vpngate-Priority` | Optional `interactive` or `bulk`, case-insensitive, one value; absent means `interactive` |
 
 Target Host and TLS server name come from the URL. Destination ports must be allowed by the selected tunnel. Ordinary destination headers such as User-Agent, Authorization, Cookie and Accept-Encoding are forwarded. All `Vpngate-*` request headers and proxy credentials are stripped before reaching the website. Standard hop-by-hop header handling is provided by Go's reverse proxy.

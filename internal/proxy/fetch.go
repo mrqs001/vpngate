@@ -23,11 +23,12 @@ type fetchContextKey struct{}
 type fetchRequest struct {
 	target   *url.URL
 	session  string
+	queued   time.Duration // waiting for dispatch, over all attempts
+	signed   *signedRequest
+	lane     int32
+	pinLane  int32 // -1 when unspecified
+	attempts int32
 	class    fetchClass
-	attempts int
-	lane     int
-	queued   time.Duration  // waiting for dispatch, over all attempts
-	signed   *signedRequest // nil for /fetch
 }
 
 // fetchRefuse answers a request vpngate will not forward. reason is its
@@ -86,7 +87,7 @@ func (g *Gateway) startFetch(l net.Listener) error {
 			meta := r.Request.Context().Value(fetchContextKey{}).(*fetchRequest)
 			stripFetchHeaders(r.Header)
 			r.Header.Set("Vpngate-Lane", g.cfg.Tunnels[meta.lane].ID)
-			r.Header.Set("Vpngate-Attempts", strconv.Itoa(meta.attempts))
+			r.Header.Set("Vpngate-Attempts", strconv.Itoa(int(meta.attempts)))
 			r.Header.Set("Vpngate-Queue-Ms", strconv.FormatInt(meta.queued.Milliseconds(), 10))
 			return nil
 		},
@@ -145,6 +146,19 @@ func (g *Gateway) startFetch(l net.Listener) error {
 			fetchRefuse(w, 400, "invalid_request", "session identifier too long")
 			return
 		}
+		pinLane := -1
+		if laneVals := r.Header.Values("Vpngate-Lane"); len(laneVals) > 0 {
+			if len(laneVals) != 1 || session != "" {
+				fetchRefuse(w, 400, "invalid_request", "invalid Vpngate-Lane")
+				return
+			}
+			idx, ok := g.laneIndex[laneVals[0]]
+			if !ok {
+				fetchRefuse(w, 400, "invalid_request", "unknown Vpngate-Lane")
+				return
+			}
+			pinLane = idx
+		}
 		class, ok := fetchPriority(r.Header.Values("Vpngate-Priority"))
 		if !ok {
 			fetchRefuse(w, 400, "invalid_request", "Vpngate-Priority must be interactive or bulk")
@@ -178,7 +192,7 @@ func (g *Gateway) startFetch(l net.Listener) error {
 				_ = rc.SetReadDeadline(time.Time{})
 			}()
 		}
-		meta := &fetchRequest{target: u, session: session, class: class, signed: sig}
+		meta := &fetchRequest{target: u, session: session, pinLane: int32(pinLane), class: class, signed: sig}
 		if sig != nil {
 			sig.omit = signed.ParseOmit(r.Header.Values("Vpngate-Omit"))
 			ctx = signed.WithOmit(ctx, sig.omit)
@@ -268,8 +282,8 @@ func (t fetchAttemptTransport) RoundTrip(r *http.Request) (*http.Response, error
 		return nil, errors.New("destination port not allowed")
 	}
 	key := u.Scheme + "://" + strings.ToLower(net.JoinHostPort(u.Hostname(), strconv.Itoa(int(port))))
-	pin := -1
-	if meta.session != "" {
+	pin := int(meta.pinLane)
+	if pin < 0 && meta.session != "" {
 		h := fnv.New64a()
 		h.Write([]byte(key))
 		h.Write([]byte{0})
@@ -295,7 +309,7 @@ func (t fetchAttemptTransport) RoundTrip(r *http.Request) (*http.Response, error
 		if e != nil {
 			return nil, e
 		}
-		meta.lane = p.lane
+		meta.lane = int32(p.lane)
 		meta.attempts++
 		out := r.Clone(r.Context())
 		if r.Body != nil && r.Body != http.NoBody {

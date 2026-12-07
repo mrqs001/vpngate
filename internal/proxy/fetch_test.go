@@ -811,3 +811,35 @@ func TestFetchStatusControllersAreBounded(t *testing.T) {
 		t.Fatal("truncation not reported")
 	}
 }
+
+func TestFetchExplicitLanePinning(t *testing.T) {
+	origins := make([]*httptest.Server, 3)
+	for i := range origins {
+		idx := i
+		origins[i] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, "origin-%d", idx)
+		}))
+		defer origins[i].Close()
+	}
+	_, endpoint, c := fetchGateway(t, origins, nil)
+	for i := range origins {
+		wantLane := fmt.Sprintf("lane-%d", i)
+		wantBody := fmt.Sprintf("origin-%d", i)
+		for range 4 {
+			r, b, e := fetchCall(c, endpoint, origins[0].URL, map[string]string{"Vpngate-Lane": wantLane})
+			if e != nil || r.StatusCode != 200 || r.Header.Get("Vpngate-Lane") != wantLane || string(b) != wantBody {
+				t.Fatalf("lane=%s got status=%v lane=%q body=%q err=%v", wantLane, r.StatusCode, r.Header.Get("Vpngate-Lane"), string(b), e)
+			}
+		}
+	}
+	// Unknown lane and conflicting Vpngate-Session both fail with 400 invalid_request.
+	for _, headers := range []map[string]string{
+		{"Vpngate-Lane": "no-such-lane"},
+		{"Vpngate-Lane": "lane-0", "Vpngate-Session": "sess-1"},
+	} {
+		r, _, e := fetchCall(c, endpoint, origins[0].URL, headers)
+		if e != nil || r.StatusCode != 400 || r.Header.Get("Vpngate-Error") != "invalid_request" {
+			t.Fatalf("expected 400 invalid_request for %v, got status=%v errHeader=%q err=%v", headers, r.StatusCode, r.Header.Get("Vpngate-Error"), e)
+		}
+	}
+}

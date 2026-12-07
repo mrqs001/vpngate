@@ -40,7 +40,16 @@ func TestFetchOnlyConfiguration(t *testing.T) {
 	c.Tunnels[0].Listen = ""
 	c.Fetch.Listen = "192.0.2.1:15400"
 	if c.Validate() == nil {
-		t.Fatal("fetch exposed beyond loopback")
+		t.Fatal("unauthenticated fetch exposed beyond loopback")
+	}
+	c.Username = "client"
+	c.PasswordEnv = "VPNGATE_PASSWORD"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("authenticated non-loopback fetch rejected: %v", err)
+	}
+	c.Fetch.Listen = "0.0.0.0:15400"
+	if c.Validate() == nil {
+		t.Fatal("unspecified fetch listener accepted")
 	}
 }
 

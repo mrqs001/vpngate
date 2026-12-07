@@ -48,6 +48,7 @@ type Gateway struct {
 	resolver           *Resolver
 	slots              chan struct{}
 	lanes              []*laneState
+	laneIndex          map[string]int
 	servers            []*http.Server
 	transports         []*http.Transport
 	fetchTransports    []*http.Transport
@@ -73,9 +74,11 @@ type Gateway struct {
 func New(cfg config.Runtime, sockets SocketDialer) *Gateway {
 	ctx, cancel := context.WithCancel(context.Background())
 	g := &Gateway{cfg: cfg, limiter: NewLimiter(cfg.DownloadMBPS), resolver: NewResolver(sockets),
-		slots: make(chan struct{}, cfg.MaxConnections), connections: map[net.Conn]struct{}{}, ctx: ctx, cancel: cancel, serveErrors: make(chan error, 1)}
-	for _, c := range cfg.Tunnels {
+		laneIndex: make(map[string]int, len(cfg.Tunnels)),
+		slots:     make(chan struct{}, cfg.MaxConnections), connections: map[net.Conn]struct{}{}, ctx: ctx, cancel: cancel, serveErrors: make(chan error, 1)}
+	for i, c := range cfg.Tunnels {
 		g.lanes = append(g.lanes, &laneState{ID: c.ID, slots: make(chan struct{}, cfg.PerTunnel)})
+		g.laneIndex[c.ID] = i
 	}
 	return g
 }
